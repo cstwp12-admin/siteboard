@@ -12,6 +12,9 @@ In **Photos**, use the checkboxes or **Select visible** / **Select all matching*
 ## Structure board
 Lists the 4 bridges, 32 culverts, 13 junction culverts and 3 RS walls from the SDR `setup.json`, with state (*Active* in the last 7 days, *Recorded*, *No record*), last activity and status, number of records and photos.
 
+### Structure timeline
+Below the board, *Structure timeline* shows every structure with records as a bar from the first to the latest record, with a dot for each day (colour = activity category). Click a row, or a structure in the table, to see its own timeline: one line per activity, a dot for each record (click to open the report) and the latest status.
+
 ### How a work item is matched to a structure
 1. **Assigned by you** (see below).
 2. **Structure code** written in the report (C12, JC3, B2, RSW1) – exact.

@@ -10,6 +10,9 @@ The pages are written in Markdown in `docs-src/`. After editing, run `pip instal
 ## Adding people
 Anyone with the link can open SiteBoard, but it only shows reports from a folder on that person's own computer. To let an ARE act as report admin, give him or her the PDFs (and a copy of `siteboard-settings.json`). A shared Google Drive folder is planned for later.
 
+## More than one reports folder
+In *Settings → Report folders*, **Add another folder…** connects the folder of another team (for example WPC) to the same workspace, so all submissions are seen together. Tag each folder with its team; the tag is applied to every report in that folder (*From the report* keeps the team written in the report). The team filter at the top, the dashboard and generated reports then keep the teams apart. The main folder keeps `siteboard-settings.json` and the issued files; added folders are only read and are not tidied. After reopening the browser, **Reconnect folder** asks for access to all folders.
+
 ## Another work package
 Create or switch to a workspace for that package, connect its reports folder, import that package's SDR `setup.json`, check the project details, and *Save settings to folder*. The import validates and applies the chainage limits, zones, sections, centreline, structures and activity mappings together. Nothing in the code needs to change. An incomplete or invalid setup is rejected and the current project remains active.
 

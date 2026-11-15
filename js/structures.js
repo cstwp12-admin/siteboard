@@ -19,8 +19,9 @@ export function importSetup(json){
   const st=json.structures.filter(x=>x&&x.id&&typeof x.ch==='number').map(x=>({id:String(x.id),grp:x.grp||'Culvert',name:x.name||x.id,ch:x.ch,...(x.side?{side:x.side}:{})}));
   if(!st.length) throw new Error('Structure entries have no chainage');
   // SDR activity list -> SiteBoard category (used to classify photos by the exact SDR activity name)
-  const CMAP={GEN:'Earthworks',EW:'Earthworks',GT:'Ground treatment',DR:'Drainage & culverts',PV:'Pavement & roadworks',BR:'Piling & structures',RF:'Pavement & roadworks',ES:'Slope protection',TM:OTHER,SH:OTHER,TS:'Survey & QA/QC',QC:'Survey & QA/QC',WX:IDLE.id};
-  const actMap={}; for(const a of (Array.isArray(json.activities)?json.activities:[])){ const c=CMAP[a.cat]; if(!c) continue; for(const n of [a.en,a.bm]) if(n) actMap[String(n).toLowerCase().replace(/\s+/g,' ').trim()]=c; }
+  const CMAP={GEN:'Site preparation & general',EW:'Earthworks',GT:'Ground treatment',DR:'Drainage & culverts',PV:'Pavement & roadworks',BR:'Piling & structures',RF:'Pavement & roadworks',ES:'Environmental (ESCP)',TM:'Traffic & safety',SH:'Traffic & safety',TS:'Survey & QA/QC',QC:'Survey & QA/QC',WX:OTHER};
+  const catOf=(a)=>{ const n=String(a.en||''); if(a.cat==='GEN'&&/survey|setting out|ogl/i.test(n)) return 'Survey & QA/QC'; if(a.cat==='WX'){ if(/suspended|no works|idle/i.test(n)) return IDLE.id; if(/slope failure|erosion/i.test(n)) return 'Slope protection'; } return CMAP[a.cat]; };
+  const actMap={}; for(const a of (Array.isArray(json.activities)?json.activities:[])){ const c=catOf(a); if(!c) continue; for(const n of [a.en,a.bm]) if(n) actMap[String(n).toLowerCase().replace(/\s+/g,' ').trim()]=c; }
   const geo=normalizeProjectGeometry(json);
   return { ...geo, structures:st, actMap, version:json.version||'', importedAt:Date.now() };
 }

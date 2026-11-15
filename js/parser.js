@@ -181,7 +181,7 @@ export function applyEmbedded(report, e){
     let it=report.items.find(i=>i.no===p.no);
     if(!it){ it={no:p.no,activity:'',status:'',bq:'',location:'',structure:'',rfi:'',layer:'',remarks:'',time:'',statusBase:'',pct:null,acts:[],ch1:null,ch2:null,side:'',zone:'',photo:null}; report.items.push(it); }
     const set=(k,v)=>{ if(v!=null && String(v).trim()!=='') it[k]=String(v).trim(); };
-    set('activity',p.actEN); set('bq',p.bq); set('structure',p.struct); set('layer',p.el); set('remarks',p.rem); set('time',p.time);
+    set('activity',p.actEN); set('bq',p.bq); set('structure',p.struct); set('layer',p.el); set('remarks',p.rem); set('time',p.time); set('pdate',p.date);
     set('status',p.status);
     if(p.rfi && !(it.rfi||'').includes(p.rfi)) it.rfi=p.rfi;
     const a=chNum(p.ch), b=chNum(p.ch2)??a;

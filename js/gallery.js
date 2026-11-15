@@ -7,6 +7,40 @@ import { structuresList, matchStructures, GROUPS } from './structures.js';
 import { fmtCh } from './parser.js';
 import { recordKey, selectRecords } from './scope.js';
 
+
+// ---- structure timeline (v0.11) -------------------------------------------------------------------------------------
+const dayIdx=(a,b)=>Math.round((A.fromIso(b)-A.fromIso(a))/864e5);
+function ticks(d0,d1,n){ const span=Math.max(1,dayIdx(d0,d1)); const out=[]; const step=Math.max(1,Math.ceil(span/n)); for(let i=0;i<=span;i+=step) out.push(A.addDays(d0,i)); if(out.at(-1)!==d1) out.push(d1); return out; }
+// one structure: a lane per activity, a dot per record (colour = category), latest status at the end of the lane
+export function structureTimeline(recs,{w=760}={}){
+  const rs=recs.slice().sort((a,b)=>a.date.localeCompare(b.date)); if(!rs.length) return '<p class="sub">No records yet.</p>';
+  const d0=rs[0].date, d1=rs.at(-1).date===d0?A.addDays(d0,1):rs.at(-1).date, span=Math.max(1,dayIdx(d0,d1));
+  const lanes=new Map(); for(const x of rs){ const k=(x.item.activity||'(no activity)').trim(); (lanes.get(k)||lanes.set(k,[]).get(k)).push(x); }
+  let L=[...lanes.entries()]; if(L.length>14){ const rest=L.slice(13).flatMap(e=>e[1]).sort((a,b)=>a.date.localeCompare(b.date)); L=L.slice(0,13).concat([['Other activities',rest]]); }
+  const lw=210, rw=120, top=28, rh=24, W=Math.max(w,lw+rw+200), H=top+L.length*rh+8, X=(d)=>lw+dayIdx(d0,d)/span*(W-lw-rw);
+  let g=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Structure timeline" style="font:11px var(--font,sans-serif);min-width:560px;height:auto">`;
+  for(const t of ticks(d0,d1,7)){ const x=X(t); g+=`<line x1="${x}" x2="${x}" y1="${top-6}" y2="${H-4}" stroke="var(--line)" stroke-width="1"/><text x="${x}" y="${top-12}" text-anchor="middle" fill="var(--muted)">${esc(A.fmtShort(t))}</text>`; }
+  L.forEach(([name,xs],i)=>{ const y=top+i*rh+rh/2; const a=X(xs[0].date), b=X(xs.at(-1).date); const last=xs.at(-1);
+    g+=`<text x="${lw-8}" y="${y+4}" text-anchor="end" fill="var(--ink)">${esc(name.length>32?name.slice(0,31)+'…':name)}</text><line x1="${a}" x2="${b}" y1="${y}" y2="${y}" stroke="${catColor(A.categorize(xs[0].item.activity||''))}" stroke-opacity=".35" stroke-width="6" stroke-linecap="round"/>`;
+    for(const x of xs){ const c=catColor(A.categorize(x.item.activity||'')); g+=`<circle cx="${X(x.date)}" cy="${y}" r="5" fill="${c}" stroke="var(--card,#fff)" stroke-width="1.5" data-ref="${esc(x.report.ref)}" style="cursor:pointer"><title>${esc(A.fmtDate(x.date,true))} · ${esc(x.item.activity||'')} · ${esc(x.item.status||'')}${x.item.pct!=null?' '+x.item.pct+'%':''} · ${esc(x.report.ref)}</title></circle>`; }
+    const stx=`${last.item.statusBase||last.item.status||''}${last.item.pct!=null?' '+last.item.pct+'%':''}`;
+    g+=`<text x="${W-rw+10}" y="${y+4}" fill="var(--muted)">${esc((stx||'–').slice(0,18))}</text>`; });
+  return g+'</svg>';
+}
+// all structures with records: first–last bar and a dot per record day
+export function structuresGantt(rows,{w=900}={}){
+  const R=rows.filter(r=>r.e.recs.length); if(!R.length) return '<p class="sub">No structure has a record yet.</p>';
+  const all=R.flatMap(r=>r.e.recs.map(x=>x.date)).sort(); const d0=all[0], d1=all.at(-1)===d0?A.addDays(d0,1):all.at(-1), span=Math.max(1,dayIdx(d0,d1));
+  const lw=150, top=28, rh=20, W=w, H=top+R.length*rh+8, X=(d)=>lw+dayIdx(d0,d)/span*(W-lw-16);
+  let g=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Structures timeline" style="font:11px var(--font,sans-serif);min-width:560px;height:auto">`;
+  for(const t of ticks(d0,d1,9)){ const x=X(t); g+=`<line x1="${x}" x2="${x}" y1="${top-6}" y2="${H-4}" stroke="var(--line)"/><text x="${x}" y="${top-12}" text-anchor="middle" fill="var(--muted)">${esc(A.fmtShort(t))}</text>`; }
+  R.forEach((r,i)=>{ const y=top+i*rh+rh/2; const ds=r.e.recs.map(x=>x.date).sort(); const by=new Map(); for(const x of r.e.recs){ const k=x.date; (by.get(k)||by.set(k,[]).get(k)).push(x); }
+    g+=`<g class="tlrow" data-id="${esc(r.s.id)}" style="cursor:pointer"><rect x="0" y="${y-rh/2}" width="${W}" height="${rh}" fill="transparent"/><text x="${lw-8}" y="${y+4}" text-anchor="end" fill="var(--ink)"><tspan font-weight="600">${esc(r.s.id)}</tspan></text><line x1="${X(ds[0])}" x2="${X(ds.at(-1))}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="4" stroke-linecap="round"/>`;
+    for(const [d,xs] of by){ const c=catColor(A.categorize(xs[0].item.activity||'')); g+=`<circle cx="${X(d)}" cy="${y}" r="${Math.min(7,3+xs.length)}" fill="${c}"><title>${esc(r.s.id)} · ${esc(A.fmtDate(d,true))}: ${esc([...new Set(xs.map(x=>x.item.activity))].join('; '))}</title></circle>`; }
+    g+='</g>'; });
+  return g+'</svg>';
+}
+
 export function makeGallery(ctx){
   const {S,$,drawer,wireCommon,refLink,resolveRange,openReport,saveLS,render,openEvidence}=ctx;
   const G={ from:'', to:'', who:'', cat:'', struct:'', zone:'', ch1:'', ch2:'', q:'', rem:false, shown:60, init:false, list:[] };
@@ -128,6 +162,7 @@ export function makeGallery(ctx){
       <label class="fld">Search<input id="sQ" value="${esc(SB.q)}" placeholder="C12, Sg. Dudar…"></label></div>
       <p class="sub">Drawing chainages are indicative, so structures may be moved or offset on site. A work item is matched, in order, by: a structure code in the report; otherwise by its description (box or pipe, size, river name) and the nearest structure by chainage — marked <i>(ch.)</i>, or <i>(ch.?)</i> when another structure is almost as close. Use a structure's drawer to set its actual chainage; assign unmatched work below.</p>
       <div style="overflow:auto"><table class="t" id="sT"><thead><tr><th>Code</th><th>Description</th><th>Drawing CH</th><th>Site CH</th><th>Zone</th><th>State</th><th>Last record</th><th>Last activity</th><th>Status</th><th class="num">Records</th><th class="num">Photos</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card" style="margin-top:12px"><h2>Structure timeline</h2><div class="sub">Structures with site records (same filters as the table). The bar runs from the first to the latest record; dot colour = activity category, bigger dot = more records that day. Click a row for the structure timeline.</div><div class="tl-wrap" id="sTL"></div></div>
     <div class="card" style="margin-top:12px"><h2>Structure works not assigned to a structure</h2><div class="sub">Work items that look like culvert, bridge or wall works but could not be matched. Choose the structure, or “Not a listed structure”.</div>
       <div style="overflow:auto;max-height:420px"><table class="t"><thead><tr><th>Date</th><th>Activity</th><th>Location</th><th>Why</th><th>Assign to</th></tr></thead><tbody>${un.slice(0,60).map((x,i)=>`<tr><td>${esc(A.fmtShort(x.r.date))}</td><td>${esc(x.it.activity)}<br><span class="sub">${esc(x.it.structure||'')}</span></td><td>${esc(x.it.location||'')}</td><td class="sub">${esc(x.why)}</td><td><select data-as="${i}"><option value="">Choose…</option>${sts.filter(s=>!x.d.grp||s.grp===x.d.grp).map(s=>`<option value="${esc(s.id)}">${esc(s.id)} · ${esc(fmtCh(s.ch))}</option>`).join('')}<option value="-">Not a listed structure</option></select></td></tr>`).join('')||'<tr><td colspan="5" class="sub">Everything is assigned.</td></tr>'}</tbody></table></div></div>`;
     v.querySelectorAll('[data-as]').forEach(sel=>sel.onchange=()=>{ if(!sel.value) return; const x=un[+sel.dataset.as]; S.settings.structAssign=S.settings.structAssign||{}; S.settings.structAssign[x.r.ref+'#'+x.it.no]=sel.value; saveLS(); render(); });
@@ -137,6 +172,7 @@ export function makeGallery(ctx){
         const diff=ob!=null?ob-r.s.ch:null; const site=ob!=null?`${esc(fmtCh(ob))}${Math.abs(diff)>=10?` <span class="sub">(${diff>0?'+':''}${diff} m)</span>`:''}`:'–';
         return `<tr class="srow" data-id="${esc(r.s.id)}" style="cursor:pointer"><td><b>${esc(r.s.id)}</b></td><td>${esc(r.s.name)}${r.s.side?' <span class="sub">'+r.s.side+'</span>':''}</td><td>${esc(fmtCh(r.s.ch))}${r.s.moved?' <span class="badge">moved</span>':''}</td><td>${site}</td><td>${esc(r.s.zone)}</td><td><span class="badge ${cls}">${r.l}</span></td><td>${l?esc(A.fmtShort(l.date)):'–'}</td><td>${l?esc(l.item.activity)+mark(l):''}</td><td>${l?esc(l.item.status||''):''}</td><td class="num">${r.e.recs.length}</td><td class="num">${r.ph}</td></tr>`; }).join('')||'<tr><td colspan="11" class="sub">No structures match.</td></tr>';
       $('#sT').querySelectorAll('.srow').forEach(tr=>tr.onclick=()=>structDrawer(rows.find(r=>r.s.id===tr.dataset.id)));
+      const tl=$('#sTL'); if(tl){ const rr=rs.filter(r=>r.e.recs.length).sort((a,b)=>a.s.ch-b.s.ch).slice(0,120); tl.innerHTML=structuresGantt(rr,{w:Math.max(760,(tl.clientWidth||900)-4)}); tl.querySelectorAll('.tlrow').forEach(g=>g.onclick=()=>structDrawer(rows.find(r=>r.s.id===g.dataset.id))); }
     };
     for(const [id,k] of [['#sG','grp'],['#sS','state'],['#sZ','zone']]) $(id).onchange=(e)=>{ SB[k]=e.target.value; body(); };
     $('#sQ').oninput=(e)=>{ SB.q=e.target.value; body(); }; body();
@@ -144,6 +180,7 @@ export function makeGallery(ctx){
   function structDrawer(r){
     const recs=r.e.recs; const withPh=recs.filter(x=>x.item.photo);
     drawer(`<h3>${esc(r.s.id)} · ${esc(r.s.name)}</h3><p class="sub">${esc(r.s.grp)} · drawing ${esc(fmtCh(r.s.chDrawing))}${r.s.moved?' · actual '+esc(fmtCh(r.s.ch)):''} · ${esc(r.s.zone)} · ${recs.length} record(s), ${withPh.length} with photos</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn" id="sShareProgress">Share progress…</button><button class="btn" id="sFocusedReport">Generate focused report…</button><button class="btn" id="sLocationShare">Works at this location…</button></div>
+      <h3 style="margin-top:4px">Timeline</h3><div class="sub">One line per activity; each dot is a record (click to open the report). The last column shows the latest status.</div><div class="tl-wrap" style="margin-bottom:12px">${structureTimeline(recs,{w:720})}</div>
       <div class="frm" style="grid-template-columns:1fr 2fr auto;align-items:end;margin-bottom:10px"><label class="fld">Actual chainage on site (e.g. 71+720)<input id="oC" value="${r.s.moved?esc(fmtCh(r.s.ch)):''}" placeholder="${esc(fmtCh(r.s.chDrawing))}"></label><label class="fld">Note<input id="oN" value="${esc(r.s.note)}" placeholder="e.g. relocated 45 m to suit stream"></label><span><button class="btn sm pri" id="oS">Save</button> <button class="btn sm" id="oR">Reset</button></span></div>
       <table class="t"><thead><tr><th>Date</th><th>Activity</th><th>Location</th><th>Status</th><th>Report</th></tr></thead><tbody>${recs.slice(0,40).map(x=>`<tr><td>${esc(A.fmtShort(x.date))}</td><td>${esc(x.item.activity)}${mark(x)}</td><td>${esc(x.item.location||'')}</td><td>${esc(x.item.status||'')}</td><td>${refLink(x.report)}</td></tr>`).join('')||'<tr><td colspan="5" class="sub">No records in the connected folder.</td></tr>'}</tbody></table>
       ${withPh.length?`<h3 style="margin-top:14px">Photos</h3><div class="ph-grid">${withPh.slice(0,24).map((x,i)=>`<div class="ph gp" data-k="${i}" style="cursor:pointer"><img alt="" data-k="${i}"><div class="cap">${esc(A.fmtShort(x.date))} · ${esc(x.item.activity)}</div></div>`).join('')}</div>`:''}`);

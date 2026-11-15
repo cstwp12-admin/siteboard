@@ -31,8 +31,8 @@ export async function sync(entries, onProgress=()=>{}){
   for(const e of entries){
     seen.add(e.path); fileIndex.set(e.path, e.file);
     let c=cached.get(e.path);
-    if(!(c && c.sig===SIG(e.file) && c.v===6 && c.report)){ c=byNameSig.get(e.name+'|'+SIG(e.file)); if(c){ c={...c,report:{...c.report,path:e.path}}; dbPut('reports',e.path,c); } }   // file moved/renamed folder: reuse parse
-    if(c && c.sig===SIG(e.file) && c.v===6 && c.report) reports.push(c.report); else todo.push(e);
+    if(!(c && c.sig===SIG(e.file) && c.v===7 && c.report)){ c=byNameSig.get(e.name+'|'+SIG(e.file)); if(c){ c={...c,report:{...c.report,path:e.path}}; dbPut('reports',e.path,c); } }   // file moved/renamed folder: reuse parse
+    if(c && c.sig===SIG(e.file) && c.v===7 && c.report) reports.push(c.report); else todo.push(e);
   }
   let done=0, changed=0;
   const worker=async()=>{
@@ -47,7 +47,7 @@ export async function sync(entries, onProgress=()=>{}){
         const r=parseReport(pages,{name:e.name,path:e.path,size:e.file.size,mtime:e.file.lastModified});
         if(emb) applyEmbedded(r,emb);
         reports.push(r); changed++;
-        await dbPut('reports',e.path,{sig:SIG(e.file),v:6,report:r});
+        await dbPut('reports',e.path,{sig:SIG(e.file),v:7,report:r});
       }catch(err){ errors.push({path:e.path,name:e.name,error:String(err.message||err)}); }
       onProgress(++done, done+todo.length);
     }

@@ -5,10 +5,12 @@ nav_order: 4
 # Weekly and monthly reports
 *Generate report* builds an A4 report from the reports in the period: cover, summary, reporting matrix, works by category, progress by zone and chainage, structures referenced, weather, RFI references, site remarks, planned works and a photographic record with sign-off boxes.
 
-1. Choose *Weekly* or *Monthly* and the period.
-2. Fill in the report number, prepared / checked names and the planned works.
-3. Choose the photos (or let SiteBoard pick) and press **Build report**.
-4. Check the preview, then **Download PDF**, **Download Word**, **Open in new tab** or **Send via WhatsApp**.
+1. Choose *Weekly*, *Monthly* or *Custom period* (from – to) and the period. With more than one team, choose a team or *All teams* (the report then shows a *Reporting by team* table and labels each person with the team).
+2. Open *Sections to include* and tick the sections you want. The sign-off block (prepared / checked / reviewed by) is a section too, and each of its boxes can be left out. The presets are *Internal – everything*, *For SOR / contractor* (no compliance figures, no sign-off) and *Brief* (summary, works and photos).
+3. *Hide days with no report* removes the red “x”, the compliance percentages and anyone who did not submit, for a report shared outside the team. Your section choices are remembered.
+4. Fill in the report number, prepared / checked names and the planned works.
+5. Choose the photos (or let SiteBoard pick) and press **Build report**.
+6. Check the preview, then **Download PDF**, **Download Word**, **Open in new tab** or **Send via WhatsApp**.
 
 The PDF is made directly by SiteBoard, so it has a proper file name (for example `CST-WSR-2026-W43 Weekly Site Progress Report (19-25 Oct 2026).pdf`), fixed A4 margins, page numbers in the footer and a header on every page. Photos are placed at their original resolution from the SDR PDF. The Word file has the same content and can be edited before it is issued.
 
@@ -44,3 +46,13 @@ If a source photo cannot be read, reconnect the folder and retry, or explicitly 
 - **Comment / send via WhatsApp** (same panel), the **Comment…** button on each item and **Send…** in *Observations* open the message composer with the details filled in.
 - *Messages & memo* holds the composer for Monitoring, Observation, Action needed, Follow-up and General messages, the internal memo designer, and a record of what was sent.
 - On a phone the file goes straight into WhatsApp. On a computer WhatsApp cannot receive a file from a web page, so SiteBoard downloads the file and opens WhatsApp; attach it with the paperclip.
+
+## Data quality and reminders
+*Data quality* scores every report from 0 to 100% from simple checks: a photo on every item, chainage given, activity from the SDR list, status given, remarks for observations, GPS on photos, photo taken on the report date, weather recorded, file dated within 3 days of the work and no reading warnings. Checks that do not apply (for example GPS on older reports) are left out. The page lists the score by person and the reports with issues.
+
+The *reminder queue* collects missing reports of expected personnel, reports below 80% and photo issues for the selected period. **Remind…** drafts one WhatsApp message per person and marks the items as sent; mark them done or ignore them when settled.
+
+*Photo checks* list photos taken on another date than the report, photo times outside 06:00–20:00 and the same photo file used twice. **Find look-alike photos** compares the images themselves and shows possible duplicate pairs side by side; mark a pair *Not a duplicate* to hide it.
+
+## Rain-day register
+*Rain-day register* lists the days with rain from the AM/PM weather and wet-condition items, with the works affected and who reported. Set each day to *Rain day (full)*, *Rain day (half)* or *Not affected* and add a note. The register can be downloaded as CSV, appears in generated reports (section *Rain-day register*) and is shared with the team through the settings file.

@@ -26,10 +26,11 @@ export function makeFeatures(x){
     { const have=new Set((L.issued||[]).map(e=>e.id)); const inc=[...(sh.issued||[]),...(sh.msgLog||[]).map(e=>({...e,kind:'Message'}))].filter(e=>!have.has(e.id)); L.issued=[...(L.issued||[]),...inc].sort((a,b)=>b.t-a.t).slice(0,800); }
     { const have=new Set((L.sessions||[]).map(s=>s.t+'|'+s.by)); L.sessions=[...(L.sessions||[]),...(sh.sessions||[]).filter(s=>!have.has(s.t+'|'+s.by))].sort((a,b)=>b.t-a.t).slice(0,200); }
     L.excuse=L.excuse||{}; for(const [k,v] of Object.entries(sh.excuse||{})) if(!L.excuse[k]||(v.t||0)>(L.excuse[k].t||0)) L.excuse[k]=v;
+    for(const f of ['rainDays','reminders','notDup']){ L[f]=L[f]||{}; for(const [k,v] of Object.entries(sh[f]||{})) if(!L[f][k]||(v.t||0)>(L[f][k].t||0)) L[f][k]=v; }
     L.sharedAt=sh.savedAt; saveLS(); return true;
   }
   async function loadShared(){ if(!S.dirHandle) return; const sh=await readSettingsFile(S.dirHandle); if(sh) mergeShared(sh); }
-  function sharedObject(){ const L=S.settings; return { app:'SiteBoard', savedAt:Date.now(), project:L.project||{}, signoff:L.signoff||{}, expected:L.expected||{}, expectedRoles:L.expectedRoles||null, daysOff:L.daysOff||[], daysOn:L.daysOn||[], observations:L.observations||{}, setup:L.setup||null, structOverride:L.structOverride||{}, structAssign:L.structAssign||{}, msgLog:(L.msgLog||[]).map(e=>({...e,text:undefined})), memoPrefix:L.memoPrefix||'', memoTpl:L.memoTpl||'', memoSeq:L.memoSeq||{}, excuse:L.excuse||{}, ws:L.ws||{}, issued:(L.issued||[]).slice(0,400).map(e=>({...e,text:undefined})), sessions:(L.sessions||[]).slice(0,100) }; }
+  function sharedObject(){ const L=S.settings; return { app:'SiteBoard', savedAt:Date.now(), project:L.project||{}, signoff:L.signoff||{}, expected:L.expected||{}, expectedRoles:L.expectedRoles||null, daysOff:L.daysOff||[], daysOn:L.daysOn||[], observations:L.observations||{}, setup:L.setup||null, structOverride:L.structOverride||{}, structAssign:L.structAssign||{}, msgLog:(L.msgLog||[]).map(e=>({...e,text:undefined})), memoPrefix:L.memoPrefix||'', memoTpl:L.memoTpl||'', memoSeq:L.memoSeq||{}, excuse:L.excuse||{}, rainDays:L.rainDays||{}, reminders:L.reminders||{}, notDup:L.notDup||{}, ws:L.ws||{}, issued:(L.issued||[]).slice(0,400).map(e=>({...e,text:undefined})), sessions:(L.sessions||[]).slice(0,100) }; }
   async function saveShared(){
     const obj=sharedObject();
     try{
@@ -97,7 +98,8 @@ export function makeFeatures(x){
   // ------------------------------------------------------------ folder health + tidy
   function health(){
     const parsed=S.allParsed||[]; const entries=S.entries||[];
-    const plan=S.dirHandle? tidyPlan(entries,parsed) : [];
+    const main=(x)=>!String(x.path||'').startsWith('@'); // only the main folder is tidied; added folders are read only
+    const plan=S.dirHandle? tidyPlan(entries.filter(main),parsed.filter(main)) : [];
     const moves=plan.filter(p=>p.kind==='move'), dups=plan.filter(p=>p.kind==='duplicate');
     const dates=S.reportsAll.map(r=>r.date).sort(); const teams=[...new Set(S.reportsAll.map(r=>r.team).filter(Boolean))];
     const old=S.reportsAll.filter(r=>r.source!=='embedded').length;

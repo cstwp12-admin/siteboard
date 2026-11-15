@@ -15,8 +15,10 @@ import { makeIssued, DEFAULT_TPL } from './issued.js';
 import { importSetup, structuresList, DEFAULT_ACTMAP } from './structures.js';
 import { setProjectConfig, getProjectConfig, hasImportedGeometry, geometrySignature, chainageLabel } from './project.js';
 import { periodFor, defaultNo } from './report.js';
-import { buildModel, fileBase } from './model.js';
+import { buildModel, fileBase, SECTIONS, SECTION_DEFAULTS } from './model.js';
 import { makeEvidence } from './evidence.js';
+import { makeQuality } from './quality.js';
+import { makeFolders } from './folders.js';
 import { mountBackup } from './backup.js';
 import { startPwa } from './pwa.js';
 import { renderPdf } from './render-pdf.js';
@@ -67,26 +69,26 @@ async function runSync(entries){
   setStatus('warn','Reading reports…',true);
   const t0=performance.now();
   const res=await sync(entries,(d,t)=>{ const p=$('#prog i'); if(p) p.style.width=Math.round(100*d/Math.max(t,1))+'%'; setStatus('warn',`Reading reports… ${d}/${t}`,true); });
-  S.reportsAll=res.reports; S.allParsed=res.all; S.entries=entries; S.errors=res.errors; await F.loadShared(); applyProjectSettings(); applyTeam();
+  FD.applyTags(res.reports); FD.applyTags(res.all); S.reportsAll=res.reports; S.allParsed=res.all; S.entries=entries; S.errors=res.errors; await F.loadShared(); applyProjectSettings(); applyTeam();
   S.lastSig=sigOf(entries);
-  setStatus(res.errors.length?'warn':'ok',`${res.reports.length} reports · updated ${new Date().toLocaleTimeString()}`);
+  setStatus(res.errors.length?'warn':'ok',`${res.reports.length} reports${S.folders.length?' · '+(S.folders.length+1)+' folders':''} · updated ${new Date().toLocaleTimeString()}`);
   render();
 }
 const sigOf=(entries)=>entries.map(e=>e.path+'|'+e.file.size+'|'+e.file.lastModified).sort().join('\n');
 async function connect(){
   try{
     const h=await window.showDirectoryPicker({id:'wp12-reports',mode:'read'});
-    S.dirHandle=h; await dbPut('meta','dir',h); await refresh(true);
+    S.dirHandle=h; S.mainName=h.name; await dbPut('meta','dir',h); await refresh(true);
   }catch(e){ if(e.name!=='AbortError') setStatus('bad','Could not open folder: '+e.message); }
 }
 async function reconnect(){
   const h=S.dirHandle; if(!h) return connect();
-  const p=await h.requestPermission({mode:'read'}); if(p==='granted') await refresh(true); else setStatus('bad','Permission to read the folder was not granted');
+  const p=await h.requestPermission({mode:'read'}); await FD.requestAll(); if(p==='granted'){ S.needPerm=false; await refresh(true); } else setStatus('bad','Permission to read the folder was not granted');
 }
 async function refresh(force=false){
   if(!S.dirHandle||S.status.busy) return;
   try{
-    const entries=await listHandle(S.dirHandle);
+    const entries=await FD.listAll(S.dirHandle);
     if(!force && sigOf(entries)===S.lastSig) return;
     await runSync(entries);
   }catch(e){ setStatus('bad','Cannot read folder ('+(e.name||'error')+'). Click “Reconnect folder”.'); S.needPerm=true; renderTop(); }
@@ -99,12 +101,13 @@ async function fromFiles(files){
 async function boot(){
   { const ses=S.settings.session; if(ses){ if(ses.tab&&TABS.some(t=>t[0]===ses.tab)) S.tab=ses.tab; if(ses.range&&ses.range.preset) S.range=ses.range; } wsTouch(); ISS.migrate(); ISS.logSession(); }
   // cached reports first, so the dashboard is instant
+  await FD.load();
   const cached=await dbAll('reports'); const {dedupe}=await import('./scanner.js');
-  if(cached.length){ S.reportsAll=dedupe(cached.map(([,v])=>v.report).filter(Boolean)); applyTeam(); setStatus('warn','Showing saved data — reconnect folder to refresh'); }
+  if(cached.length){ S.reportsAll=FD.applyTags(dedupe(cached.map(([,v])=>v.report).filter(Boolean))); applyTeam(); setStatus('warn','Showing saved data — reconnect folder to refresh'); }
   render();
   if(HAS_FS){
     const h=await dbGet('meta','dir');
-    if(h){ S.dirHandle=h; try{ const q=await h.queryPermission({mode:'read'}); if(q==='granted') await refresh(true); else { S.needPerm=true; renderTop(); } }catch(_){ S.needPerm=true; renderTop(); } }
+    if(h){ S.dirHandle=h; S.mainName=h.name; try{ const q=await h.queryPermission({mode:'read'}); if(q==='granted'&&!(await FD.needPerm())) await refresh(true); else { S.needPerm=true; renderTop(); } }catch(_){ S.needPerm=true; renderTop(); } }
   }
   setInterval(()=>{ if(!document.hidden && S.dirHandle && !S.needPerm) refresh(); }, DEFAULTS.pollSeconds*1000);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden && S.dirHandle && !S.needPerm) refresh(); });
@@ -141,9 +144,9 @@ function renderFilters(){
 
 // ------------------------------------------------------------------ views
 const IC={reg:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',map:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',today:'<path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/>',overview:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',subs:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',acts:'<path d="M4 6h16M4 12h16M4 18h10"/>',chain:'<path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/>',struct:'<path d="M3 20h18M5 20V9l7-5 7 5v11M9 20v-6h6v6"/>',gal:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/>',rfi:'<path d="M7 18a4 4 0 010-8 5 5 0 019.6-1A4 4 0 0117 18z"/>',obs:'<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/>',msg:'<path d="M21 12a8 8 0 01-11.6 7.1L3 21l1.9-5.8A8 8 0 1121 12z"/><path d="M8.5 11h7M8.5 14h4"/>',gen:'<path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6M9 14h6M9 17h4"/>',reports:'<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',guide:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1-1.5 2M12 17h.01"/>',set:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>'};
-const NAV=[['Monitor',[['today','Today'],['overview','Overview'],['subs','Submissions']]],['Site',[['acts','Activities'],['chain','Chainage & zones'],['struct','Structures'],['gal','Photos'],['map','Map'],['rfi','RFI & weather'],['obs','Observations']]],['Reports',[['share','Share & focused report'],['gen','Generate report'],['msg','Messages & memo'],['reg','Issued register'],['reports','Report files']]],['Help',[['guide','Guide'],['set','Settings']]]];
+const NAV=[['Monitor',[['today','Today'],['overview','Overview'],['subs','Submissions'],['qa','Data quality']]],['Site',[['acts','Activities'],['chain','Chainage & zones'],['struct','Structures'],['gal','Photos'],['map','Map'],['rfi','RFI & weather'],['rain','Rain-day register'],['obs','Observations']]],['Reports',[['share','Share & focused report'],['gen','Generate report'],['msg','Messages & memo'],['reg','Issued register'],['reports','Report files']]],['Help',[['guide','Guide'],['set','Settings']]]];
 const ADMIN_TABS=['gen','msg','reg','reports'];
-IC.share=IC.gen;
+IC.share=IC.gen; IC.qa='<path d="M9 12l2 2 4-4"/><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>'; IC.rain='<path d="M7 15a4 4 0 010-8 5 5 0 019.6-1A4 4 0 0117 15z"/><path d="M8 19l-1 2M12 19l-1 2M16 19l-1 2"/>';
 const TABS=NAV.flatMap(g=>g[1]);
 const navFor=()=>isAdmin()?NAV:NAV.map(([g,items])=>[g,items.filter(i=>!ADMIN_TABS.includes(i[0]))]).filter(([g,items])=>items.length);
 function render(){
@@ -160,7 +163,7 @@ function render(){
   $('#filters').style.display = ['set','gen','share','msg','reports','guide','obs','gal','struct','today'].includes(S.tab)?'none':'flex';
   const v=$('#view'); if(S.tab==='gen') drawPreview(); else { $('#paperWrap').style.display='none'; }
   if(!S.reports.length && S.tab!=='set'){ v.innerHTML=emptyView(); wireDrop(); return; }
-  ({share:EV.vEvidence,overview:vOverview,subs:vSubs,acts:vActs,chain:vChain,rfi:vRfi,reports:vReports,gen:vGen,msg:MS.vMessages,reg:ISS.vRegister,set:vSet,obs:F.vObs,guide:F.vGuide,gal:GL.vGallery,map:MP.vMap,struct:GL.vStructures,today:TD.vToday}[S.tab])(v);
+  ({share:EV.vEvidence,overview:vOverview,subs:vSubs,acts:vActs,chain:vChain,rfi:vRfi,reports:vReports,gen:vGen,msg:MS.vMessages,reg:ISS.vRegister,set:vSet,obs:F.vObs,guide:F.vGuide,gal:GL.vGallery,qa:QA.vQuality,rain:QA.vRain,map:MP.vMap,struct:GL.vStructures,today:TD.vToday}[S.tab])(v);
   wireCommon(v);
 }
 function emptyView(){
@@ -300,23 +303,39 @@ function vReports(v){
 }
 
 // ------------------------------------------------------------------ report generator
+function genPeriod(){ const g=S.gen; return periodFor(g.type,g.anchor,g.from,g.to); }
+const genReports=()=>{ const t=S.gen.form.team||''; return t? S.reportsAll.filter(r=>r.team===t) : S.reports; };
 function vGen(v){
   const g=S.gen; if(!g.anchor){ const b=bounds(); g.anchor=b.max; }
+  if(!g.from){ const b=bounds(); g.to=b.max; g.from=A.addDays(b.max,-13)<b.min?b.min:A.addDays(b.max,-13); }
   const sig=S.settings.signoff, f=g.form;
-  const per=periodFor(g.type,g.anchor); if(!f.no||f.autoNo!==g.type+per.from){ f.no=defaultNo(g.type,per.from); f.autoNo=g.type+per.from; }
-  const rcount=S.reports.filter(r=>r.date>=per.from&&r.date<=per.to).length;
-  v.innerHTML=`<div class="card"><h2>Generate weekly / monthly report</h2><div class="sub">Pick the period, review the photos, then build the report. <b>Build report</b> creates the A4 PDF directly (fixed margins, page numbers, full-resolution photos). Download it as PDF or Word, or send it by WhatsApp.</div>
+  if(!f.sec) f.sec={...SECTION_DEFAULTS,...(S.settings.reportSec||{})};
+  if(f.hideMissing==null) f.hideMissing=!!S.settings.reportHide;
+  const teams=[...new Set(S.reportsAll.map(r=>r.team).filter(Boolean))].sort();
+  if(f.team==null) f.team=S.settings.team||'';
+  const per=genPeriod(); const key=g.type+per.from+per.to+f.team; if(!f.no||f.autoNo!==key){ f.no=defaultNo(g.type,per.from,per.to,f.team||(S.settings.ws&&S.settings.ws.team)||''); f.autoNo=key; }
+  const rcount=genReports().filter(r=>r.date>=per.from&&r.date<=per.to).length;
+  const ck=(k,l)=>`<label class="chk" style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" data-sec="${k}" ${f.sec[k]!==false?'checked':''}> ${esc(l)}</label>`;
+  v.innerHTML=`<div class="card"><h2>Generate report</h2><div class="sub">Pick a weekly, monthly or custom period (from – to), choose which sections to include, review the photos, then build the report. <b>Build report</b> creates the A4 PDF directly (fixed margins, page numbers, full-resolution photos). Download it as PDF or Word, or send it by WhatsApp.</div>
    <div class="frm">
-    <label class="fld">Report type<select id="gt"><option value="weekly" ${g.type==='weekly'?'selected':''}>Weekly (Mon–Sun)</option><option value="monthly" ${g.type==='monthly'?'selected':''}>Monthly</option></select></label>
-    <label class="fld">${g.type==='weekly'?'Any date in the week':'Any date in the month'}<input type="date" id="ga" value="${g.anchor}"></label>
+    <label class="fld">Report type<select id="gt"><option value="weekly" ${g.type==='weekly'?'selected':''}>Weekly (Mon–Sun)</option><option value="monthly" ${g.type==='monthly'?'selected':''}>Monthly</option><option value="custom" ${g.type==='custom'?'selected':''}>Custom period (from – to)</option></select></label>
+    ${g.type==='custom'?`<label class="fld">From<input type="date" id="gf" value="${g.from}"></label><label class="fld">To<input type="date" id="gto" value="${g.to}"></label>`:`<label class="fld">${g.type==='weekly'?'Any date in the week':'Any date in the month'}<input type="date" id="ga" value="${g.anchor}"></label>`}
     <label class="fld">Period<input value="${A.fmtDate(per.from)} – ${A.fmtDate(per.to)}  (${rcount} reports)" disabled></label>
+    ${teams.length>1?`<label class="fld">Team<select id="gtm"><option value="">All teams (combined, shown by team)</option>${teams.map(t=>`<option ${f.team===t?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`:''}
     <label class="fld">Report no.<input id="gn" value="${esc(f.no)}"></label>
-    <label class="fld">Report title (optional)<input id="gtl" value="${esc(f.title||'')}" placeholder="${g.type==='weekly'?'WEEKLY SITE PROGRESS REPORT':'MONTHLY SITE PROGRESS REPORT'}"></label>
+    <label class="fld">Report title (optional)<input id="gtl" value="${esc(f.title||'')}" placeholder="${g.type==='weekly'?'WEEKLY SITE PROGRESS REPORT':g.type==='monthly'?'MONTHLY SITE PROGRESS REPORT':'SITE PROGRESS REPORT'}"></label>
     <label class="fld">Photos per day (auto-select)<input type="number" id="gm" min="0" max="12" value="${f.maxPerDay??4}"></label>
    </div>
+   <details class="card" style="margin-top:12px;padding:10px 12px" ${g.secOpen?'open':''} id="gSecBox"><summary style="cursor:pointer;font-weight:600">Sections to include (${SECTIONS.filter(([k])=>f.sec[k]!==false).length} of ${SECTIONS.length})</summary>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn sm" id="gPreInt">Internal – everything</button><button class="btn sm" id="gPreExt">For SOR / contractor – no compliance, no sign-off</button><button class="btn sm" id="gPreBrief">Brief – summary, works and photos</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 14px">${SECTIONS.map(([k,l])=>ck(k,l)).join('')}</div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px">${ck('sign1','Sign-off: include “Checked by”')}${ck('sign2','Sign-off: include “Reviewed / approved by”')}</div>
+    <label class="chk" style="display:flex;gap:6px;align-items:center;margin-top:10px;font-size:13px"><input type="checkbox" id="gHide" ${f.hideMissing?'checked':''}> <b>Hide days with no report</b>&nbsp;– no red “x”, no compliance figures; the matrix only lists people who submitted (for reports shared outside the team)</label>
+    <div class="sub" style="margin-top:6px">Section choices are remembered for the next report in this browser.</div>
+   </details>
    <div class="frm" style="margin-top:10px">
     <label class="fld" style="grid-column:1/-1">Matters for attention (appears in Summary)<textarea id="gx" rows="3">${esc(f.extra||'')}</textarea></label>
-    <label class="fld" style="grid-column:1/-1">Planned works for next ${g.type==='weekly'?'week':'month'}<textarea id="gp" rows="3">${esc(f.next||'')}</textarea></label>
+    <label class="fld" style="grid-column:1/-1">Planned works for next ${g.type==='weekly'?'week':g.type==='monthly'?'month':'period'}<textarea id="gp" rows="3">${esc(f.next||'')}</textarea></label>
     <label class="fld" style="grid-column:1/-1">Other remarks<textarea id="gr" rows="2">${esc(f.remarks||'')}</textarea></label>
    </div>
    <div class="frm" style="margin-top:10px">
@@ -327,15 +346,27 @@ function vGen(v){
    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center"><button class="btn" id="gPh">Choose photos…</button><button class="btn pri" id="gBuild">Build report</button><span id="gMsg" class="sub" style="margin:0"></span></div>
    <div id="gGrid"></div></div>`;
   const bind=(id,fn)=>{ const e=$(id); e.onchange=e.oninput=()=>fn(e.value); };
-  $('#gt').onchange=(e)=>{ g.type=e.target.value; g.loaded=false; clearOut(); render(); };
-  $('#ga').onchange=(e)=>{ g.anchor=e.target.value||g.anchor; g.loaded=false; clearOut(); render(); };
+  const reset=()=>{ g.loaded=false; clearOut(); render(); };
+  $('#gt').onchange=(e)=>{ g.type=e.target.value; reset(); };
+  $('#ga')&&($('#ga').onchange=(e)=>{ g.anchor=e.target.value||g.anchor; reset(); });
+  $('#gf')&&($('#gf').onchange=(e)=>{ g.from=e.target.value||g.from; reset(); });
+  $('#gto')&&($('#gto').onchange=(e)=>{ g.to=e.target.value||g.to; reset(); });
+  $('#gtm')&&($('#gtm').onchange=(e)=>{ f.team=e.target.value; reset(); });
+  $('#gSecBox').ontoggle=(e)=>{ g.secOpen=e.target.open; };
+  const keepSec=()=>{ S.settings.reportSec={...f.sec}; S.settings.reportHide=!!f.hideMissing; saveLS(); clearOut(); };
+  v.querySelectorAll('[data-sec]').forEach(c=>c.onchange=()=>{ f.sec[c.dataset.sec]=c.checked; keepSec(); });
+  $('#gHide').onchange=(e)=>{ f.hideMissing=e.target.checked; keepSec(); };
+  const preset=(sec,hide)=>{ f.sec={...SECTION_DEFAULTS,sign1:true,sign2:true,...sec}; f.hideMissing=hide; keepSec(); g.secOpen=true; render(); };
+  $('#gPreInt').onclick=()=>preset({},false);
+  $('#gPreExt').onclick=()=>preset({sign:false,teams:true},true);
+  $('#gPreBrief').onclick=()=>preset({reporting:false,teams:false,chainage:false,structures:false,weather:false,rain:false,rfi:false,weeks:false,remarks:false,sign:false},true);
   bind('#gn',x=>f.no=x); bind('#gtl',x=>f.title=x); bind('#gx',x=>f.extra=x); bind('#gp',x=>f.next=x); bind('#gr',x=>f.remarks=x); bind('#gm',x=>{f.maxPerDay=+x;g.loaded=false;});
   const sg=(id,k)=>bind(id,x=>{ sig[k]=x; saveLS(); }); sg('#sp1','preparedName');sg('#sp2','preparedTitle');sg('#sc1','checkedName');sg('#sc2','checkedTitle');sg('#sa1','approvedName');sg('#sa2','approvedTitle');
   $('#gPh').onclick=()=>choosePhotos(); $('#gBuild').onclick=build; 
   if(g.loaded && $('#gGrid')) drawGrid();
 }
 function candidates(per){
-  const out=[]; const reps=S.reports.filter(r=>r.date>=per.from&&r.date<=per.to);
+  const out=[]; const reps=genReports().filter(r=>r.date>=per.from&&r.date<=per.to);
   for(const r of reps) for(const it of r.items) if(it.photo) out.push({report:r,item:it,key:r.ref+'#'+it.no});
   return out.sort((a,b)=>a.report.date.localeCompare(b.report.date)||a.report.code.localeCompare(b.report.code)||a.item.no-b.item.no);
 }
@@ -350,7 +381,7 @@ function autoSelect(cands,maxPerDay){
   return sel;
 }
 async function choosePhotos(){
-  const g=S.gen, per=periodFor(g.type,g.anchor); g.cands=candidates(per);
+  const g=S.gen, per=genPeriod(); g.cands=candidates(per);
   if(!g.loaded){ g.sel=autoSelect(g.cands,g.form.maxPerDay??4); g.loaded=true; }
   drawGrid(); await loadThumbs();
 }
@@ -366,10 +397,10 @@ async function loadThumbs(){
     n++; const p=$('#gprog i'); if(p) p.style.width=Math.round(100*n/imgs.length)+'%'; if(S.tab!=='gen') return; }
 }
 function genModel(){
-  const g=S.gen, per=periodFor(g.type,g.anchor);
+  const g=S.gen, per=genPeriod();
   if(!g.loaded){ g.cands=candidates(per); g.sel=autoSelect(g.cands,g.form.maxPerDay??4); g.loaded=true; }
   const photos=g.cands.filter(c=>g.sel.has(c.key));
-  return buildModel({type:g.type,from:per.from,to:per.to,all:S.reports,settings:S.settings,form:g.form,photos});
+  return buildModel({type:g.type,from:per.from,to:per.to,all:g.form.team?S.reportsAll:S.reports,settings:S.settings,form:g.form,photos,rainRows:QA.rainRows(per.from,per.to,g.form.team)});
 }
 const opts=(msg)=>({getFull,onProgress:(t)=>{ msg.textContent=t; }});
 function setOut(kind,res){ const g=S.gen; g.out=g.out||{}; if(g.out[kind]&&g.out[kind].url) URL.revokeObjectURL(g.out[kind].url); g.out[kind]={...res,url:URL.createObjectURL(res.blob)}; }
@@ -399,7 +430,7 @@ function vSet(v){
   const P={...PROJECT,...S.settings.project}; const ppl=A.people(S.reports,S.settings); const roles=[...new Set(['IOW','ARE','RE',...ppl.map(p=>p.role).filter(Boolean)])];
   const PC=getProjectConfig(), imported=hasImportedGeometry(S.settings.setup), pcSource=imported?'imported SDR setup.json':'packaged WP12 defaults';
   const W=S.settings.ws||{}, PR=getProfile(); const dr=(W.team&&PR.name)?'':'<div class="alert" style="margin-bottom:12px">Set the workspace team and your profile below. They decide the memo numbers, who is shown as the sender and which tools you see.</div>';
-  v.innerHTML=`${dr}<div class="grid g2"><div class="card"><h2>Workspace</h2><div class="sub">This reports folder. Shared with the team through <b>Save settings to folder</b>.</div><div class="frm">
+  v.innerHTML=`${dr}${HAS_FS?FD.card():''}<div class="grid g2" style="margin-top:12px"><div class="card"><h2>Workspace</h2><div class="sub">This reports folder. Shared with the team through <b>Save settings to folder</b>.</div><div class="frm">
    <label class="fld" style="grid-column:1/-1">Workspace name<input id="wsName" value="${esc(wsActive().name)}"></label>
    <label class="fld">Team<input data-ws="team" list="wsTeams" value="${esc(W.team||'')}" placeholder="CST, WPC, SOR…"><datalist id="wsTeams">${TEAMS.map(t=>`<option>${t}</option>`).join('')}</datalist></label>
    <label class="fld">Project code<input data-ws="code" value="${esc(W.code||'')}" placeholder="WP12"></label>
@@ -425,6 +456,7 @@ function vSet(v){
    <h2 style="margin-top:16px">Reporting rules</h2><div class="sub">Roles that must report every working day (others report as required).</div><div style="display:flex;gap:14px;flex-wrap:wrap">${roles.map(r=>`<label><input type="checkbox" data-role="${esc(r)}" ${(S.settings.expectedRoles||DEFAULTS.expectedRoles).includes(r)?'checked':''}> ${esc(r)}</label>`).join('')}</div>
    <h2 style="margin-top:16px">Share with team</h2><div class="sub">Project details, reporting rules, non-working days and observation follow-up are saved in <code>siteboard-settings.json</code> in the report folder.</div><button class="btn" id="svShared">Save settings to folder</button> <span id="svMsg" class="sub"></span>
    <p class="sub" style="margin-top:12px">Non-working days you marked: ${S.settings.daysOff.length+S.settings.daysOn.length} <button class="btn sm" id="clrd">Reset</button></p></div></div>`;
+  if(HAS_FS) FD.wire(v,(re)=>{ if(re&&S.dirHandle&&!S.status.busy){ S.lastSig=''; refresh(true); } else render(); });
   const backupHost=document.createElement('div');backupHost.className='card';v.append(backupHost);mountBackup(backupHost);
   v.querySelectorAll('[data-p]').forEach(i=>i.oninput=()=>{ S.settings.project[i.dataset.p]=i.value; saveLS(); });
   v.querySelectorAll('[data-e]').forEach(i=>i.onchange=()=>{ S.settings.expected[i.dataset.e]=i.checked; saveLS(); });
@@ -489,6 +521,8 @@ const MS=makeMessages({S,$,drawer,closeDrawer,saveLS,refLink,wireCommon,openRepo
 const MP=makeMap({S,$,drawer,resolveRange,inRange,MS,openReport,saveLS,render,openEvidence});
 const SN=makeSnapshot({S,$,drawer,resolveRange,inRange,MS,saveLS,openEvidence});
 const EV=makeEvidence({S,$,render,saveLS,resolveRange});
+const FD=makeFolders({S,saveLS}); S.FD=FD;
+const QA=makeQuality({S,$,render,saveLS,refLink,wireCommon,resolveRange,drawer,MS,openReport}); S.QA=QA;
 MP.setSnapshot(SN); SN.setMapProvider(MP);
 const F=makeFeatures({S,$,render,drawer,closeDrawer,refLink,wireCommon,saveLS,refresh});
 $('#gs').oninput=(e)=>{ clearTimeout(F._t); F._t=setTimeout(()=>F.openSearch(e.target.value),250); };

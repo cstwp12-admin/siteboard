@@ -25,7 +25,7 @@ export async function renderDocx(model,{getFull,onProgress,signal,strictPhotos=f
   kids.push(new Paragraph({children:[run(model.title.toUpperCase(),{size:52,bold:true,color:T.navy})],spacing:{after:120},border:{bottom:{style:BorderStyle.SINGLE,size:18,color:h(T.accent),space:6}}}));
   kids.push(para(model.period,{size:30,color:T.accent,before:160,after:360}));
   const meta=[['Report no.',model.no],['Reporting period',model.period],['Section of works',P.chainage]]; if(P.contractor) meta.push(['Contractor',P.contractor]);
-  meta.push(['Prepared by',(model.signoff.preparedName||'')+(model.signoff.preparedTitle?', '+model.signoff.preparedTitle:'')],['Date issued',model.issued]);
+  if(model.sign&&model.sign.length) meta.push(['Prepared by',(model.signoff.preparedName||'')+(model.signoff.preparedTitle?', '+model.signoff.preparedTitle:'')]); meta.push(['Date issued',model.issued]);
   const nb={style:BorderStyle.NONE,size:0,color:'FFFFFF'}, nob={top:nb,bottom:nb,left:nb,right:nb}, lb={style:BorderStyle.SINGLE,size:4,color:h(T.line)};
   kids.push(new Table({width:{size:widthDXA,type:WidthType.DXA},columnWidths:[2600,7606],rows:meta.map(([a,b])=>new TableRow({children:[
     new TableCell({width:{size:2600,type:WidthType.DXA},borders:{top:nb,left:nb,right:nb,bottom:lb},children:[para(a,{color:T.muted,after:40,before:40})]}),
@@ -70,8 +70,8 @@ export async function renderDocx(model,{getFull,onProgress,signal,strictPhotos=f
     const rows=[]; for(let i=0;i<model.photos.length;i+=2){say(`Placing photos… ${i}/${model.photos.length}`);await yieldJob(signal);const cells=[];for(const p of model.photos.slice(i,i+2)){let im;try{im=(await readPhotos(p.report,[p.item])).get(p.item.no);if(strictPhotos&&!im?.url)throw Error(`Photo unavailable: ${p.report.ref} #${p.item.no}`);}catch(e){if(strictPhotos||e.name==='AbortError')throw e;}checkJob(signal);cells.push(cellFor(p,im));}if(cells.length===1)cells.push(cellFor(null));rows.push(new TableRow({cantSplit:true,children:cells}));}
     kids.push(new Table({width:{size:widthDXA,type:WidthType.DXA},columnWidths:[colw,colw],rows}));
   }
-  kids.push(para('',{after:300}));
-  kids.push(new Table({width:{size:widthDXA,type:WidthType.DXA},columnWidths:[3402,3402,3402],rows:[new TableRow({cantSplit:true,children:model.sign.map(([l,n,t])=>new TableCell({width:{size:3402,type:WidthType.DXA},borders:nob,margins:{right:200},children:[para(l,{bold:true,color:T.navy,size:17}),para('',{after:500}),new Paragraph({border:{top:{style:BorderStyle.SINGLE,size:6,color:h(T.ink),space:2}},children:[run(n||'',{size:18})],spacing:{after:0}}),para(t||'',{size:15,color:T.muted,after:0}),para('Date:',{size:15,color:T.muted})]}))})]}));
+  if(model.sign&&model.sign.length){ kids.push(para('',{after:300}));
+  kids.push(new Table({width:{size:widthDXA,type:WidthType.DXA},columnWidths:model.sign.map(()=>3402),rows:[new TableRow({cantSplit:true,children:model.sign.map(([l,n,t])=>new TableCell({width:{size:3402,type:WidthType.DXA},borders:nob,margins:{right:200},children:[para(l,{bold:true,color:T.navy,size:17}),para('',{after:500}),new Paragraph({border:{top:{style:BorderStyle.SINGLE,size:6,color:h(T.ink),space:2}},children:[run(n||'',{size:18})],spacing:{after:0}}),para(t||'',{size:15,color:T.muted,after:0}),para('Date:',{size:15,color:T.muted})]}))})]})); }
 
   say('Packing Word file…');
   const doc=new Document({creator:'SiteBoard',title:`${model.no} ${model.title}`,styles:{default:{document:{run:{font:FONT,size:20}}}},
