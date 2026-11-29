@@ -27,7 +27,7 @@ def main():
     folder, archive, manifest = releases / name, releases / f'{name}.zip', releases / f'{name}.manifest.json'
     if any(p.exists() for p in (folder, archive, manifest)):
         raise RuntimeError('Release already exists; choose a new version or review the existing files')
-    source_files = sorted(p for p in app.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+    source_files = sorted(p for p in app.rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.relative_to(app).parts[:2] != ('tests', 'out'))
     shell = (app / 'sw.js').read_text(encoding='utf-8')
     if f'const VERSION="{version}-' not in shell:
         raise RuntimeError('Rebuild offline shell before packaging')
