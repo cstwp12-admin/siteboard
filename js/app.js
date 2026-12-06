@@ -29,7 +29,7 @@ import { wsActive, wsAll, wsTouch, wsAdd, wsSwitch, wsRename, wsRemove, lsKey, g
 const LS=lsKey();
 const loadLS=()=>{ try{ return JSON.parse(localStorage.getItem(LS))||{}; }catch(_){ return {}; } };
 const saveLS=()=>{ try{ localStorage.setItem(LS,JSON.stringify(S.settings)); }catch(_){} };
-const S={ reportsAll:[], allParsed:[], entries:[], reports:[], errors:[], dirHandle:null, lastSig:'', tab:'today', settings:Object.assign({roster:[],expected:{},daysOff:[],daysOn:[],project:{},signoff:{},theme:'',team:'',expectedRoles:null,observations:{},ws:{},sharedAt:0},loadLS()),
+const S={ reportsAll:[], allParsed:[], entries:[], reports:[], errors:[], others:[], dirHandle:null, lastSig:'', tab:'today', settings:Object.assign({roster:[],expected:{},daysOff:[],daysOn:[],project:{},signoff:{},theme:'',team:'',expectedRoles:null,observations:{},ws:{},sharedAt:0},loadLS()),
   range:{preset:'all',from:'',to:''}, status:{kind:'idle',text:'No folder connected',busy:false,at:null}, fallbackMode:false,
   gen:{type:'weekly',anchor:'',form:{},cands:[],sel:new Set(),loaded:false}, act:{q:'',cat:'',status:'',all:false} };
 function applyProjectSettings(updateMap=true){
@@ -43,7 +43,7 @@ const loadQR=()=>window.qrcode?Promise.resolve(window.qrcode):new Promise((res,r
 import { HAS_FS, fsNotice } from './browser.js';
 import { makeMonitor } from './views/monitor.js';
 import { makeSiteViews } from './views/site.js';
-import { makeFiles } from './views/files.js';
+import { makeFiles, RTYPE } from './views/files.js';
 import { makeGenerate } from './views/generate.js';
 import { makeSettings } from './views/settings.js';
 
@@ -70,7 +70,7 @@ async function runSync(entries){
   setStatus('warn','Reading reports…',true);
   const t0=performance.now();
   const res=await sync(entries,(d,t)=>{ const p=$('#prog i'); if(p) p.style.width=Math.round(100*d/Math.max(t,1))+'%'; setStatus('warn',`Reading reports… ${d}/${t}`,true); });
-  FD.applyTags(res.reports); FD.applyTags(res.all); S.reportsAll=res.reports; S.allParsed=res.all; S.entries=entries; S.errors=res.errors; await F.loadShared(); applyProjectSettings(); applyTeam();
+  FD.applyTags(res.reports); FD.applyTags(res.all); S.reportsAll=res.reports; S.allParsed=res.all; S.entries=entries; S.errors=res.errors; S.others=res.others||[]; await F.loadShared(); applyProjectSettings(); applyTeam();
   S.lastSig=sigOf(entries);
   setStatus(res.errors.length?'warn':'ok',`${res.reports.length} reports${S.folders.length?' · '+(S.folders.length+1)+' folders':''} · updated ${new Date().toLocaleTimeString()}`);
   render();
@@ -192,7 +192,7 @@ function closeDrawer(){ $('#drawer').style.display='none'; $('#dbg').style.displ
 function openList(title,rs){ drawer(`<h3>${esc(title)}</h3><table class="t"><tbody>${rs.map(r=>`<tr><td>${refLink(r)}</td><td>${r.items.length} items</td></tr>`).join('')}</tbody></table>`); wireCommon($('#drawer')); }
 async function openReport(ref){
   const r=S.reports.find(x=>x.ref===ref); if(!r) return;
-  drawer(`<h3>${esc(r.ref)}</h3><p class="sub">${A.fmtDate(r.date,true)} · ${esc(r.reporter)}, ${esc(r.role)} · ${esc(r.zoneLabel)} · Weather: ${esc(r.weatherRaw)} · ${r.pages} pages · generator v${esc(r.version)}<br>File: ${esc(r.path)}</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn" id="orPdf">Open PDF</button><button class="btn pri" id="orCm">Comment / send via WhatsApp</button></div>${r.warnings.map(w=>`<div class="alert warn">${esc(w)}</div>`).join('')}
+  drawer(`<h3>${esc(r.ref)}${r.rev>1?' Rev. '+r.rev:''}</h3>${r.rtype||r.subj?`<p style="margin:0 0 4px"><b>${esc(RTYPE[r.rtype]||'')}</b>${r.subj?' · '+esc(r.subj):''}</p>`:''}<p class="sub">${A.fmtDate(r.date,true)} · ${esc(r.reporter)}, ${esc(r.role)} · ${esc(r.zoneLabel)} · Weather: ${esc(r.weatherRaw)} · ${r.pages} pages · generator v${esc(r.version)}<br>File: ${esc(r.path)}</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn" id="orPdf">Open PDF</button><button class="btn pri" id="orCm">Comment / send via WhatsApp</button></div>${r.warnings.map(w=>`<div class="alert warn">${esc(w)}</div>`).join('')}
    <div class="ph-grid">${r.items.map(it=>`<div class="ph"><img alt="" data-n="${it.no}"><div class="cap"><b>${String(it.no).padStart(2,'0')} ${esc(it.activity)}</b> ${it.time?'· '+esc(it.time):''}<br>${esc(it.bq)}${it.bq?' · ':''}${esc(it.location)}${it.structure?' · '+esc(it.structure):''}<br>${esc(it.status)}${it.rfi?' · RFI '+esc(it.rfi):''}${it.remarks?'<br><i>'+esc(it.remarks)+'</i>':''}<br><button class="btn sm" data-cm="${it.no}" style="margin-top:4px">Comment…</button></div></div>`).join('')}</div>`);
   $('#orPdf').onclick=()=>MS.openPdf(r); $('#orCm').onclick=()=>MS.composeForReport(r);
   document.querySelectorAll('#drawer [data-cm]').forEach(b=>b.onclick=()=>MS.composeForItem(r,r.items.find(i=>i.no==b.dataset.cm)));

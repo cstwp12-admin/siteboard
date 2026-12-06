@@ -19,5 +19,8 @@ Create or switch to a workspace for that package, connect its reports folder, im
 ## Categories and wording
 The WP12 SDR setup (version 7: 52 structures, 193 activities) is built in, so existing workspaces work without importing anything. Exact SDR activity names decide the category; anything not in the list falls back to the keyword rules in `js/config.js`. After a project's SDR setup changes, use Settings → Import SDR setup.json. Settings shows the active range and the number of zones, structures and centreline points.
 
+## Other PDF files in the reports folder
+SDR RFI photo records, RFI lists and reports made by SiteBoard can sit in the reports folder. They are listed under *Report files → other PDF files* and are not counted. Keep SiteBoard's own reports in `_SiteBoard/Issued` where possible.
+
 ## If the dashboard shows wrong numbers
 Check *Report files* for unreadable or duplicate PDFs, and that the connected folder holds all the reports.

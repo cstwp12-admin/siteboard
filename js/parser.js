@@ -177,6 +177,9 @@ export function applyEmbedded(report, e){
   if(!e||!Array.isArray(e.photos)) return report;
   report.source='embedded';
   if(e.team) report.team=e.team;
+  // SDR 1.3.1+/1.4.0+: revision, report type and subject, period reports (unknown keys are ignored)
+  if(e.rev) report.rev=+e.rev; if(e.rtype) report.rtype=String(e.rtype); if(e.subj) report.subj=String(e.subj);
+  if(e.kind==='period'){ report.kind='period'; if(e.dateTo) report.dateTo=e.dateTo; }
   for(const p of e.photos){
     let it=report.items.find(i=>i.no===p.no);
     if(!it){ it={no:p.no,activity:'',status:'',bq:'',location:'',structure:'',rfi:'',layer:'',remarks:'',time:'',statusBase:'',pct:null,acts:[],ch1:null,ch2:null,side:'',zone:'',photo:null}; report.items.push(it); }
@@ -192,7 +195,37 @@ export function applyEmbedded(report, e){
     it.statusBase=(it.status||'').split(',')[0].replace(/\d+\s*%.*$/,'').trim();
     it.acts=(it.activity||'').split(/\s+\+\s+/).map(x=>x.trim()).filter(Boolean);
   }
+  // every photo in the record is a photo in the PDF: items the page layout could not place are taken in drawing order (photos.js)
+  for(const it of report.items) if(!it.photo) it.photo={page:0,x:0,yb:0,w:0,h:0,byOrder:true};
+  // layout warnings about photo pages do not apply when the record lists every photo
+  if(report.items.length===e.photos.length) report.warnings=(report.warnings||[]).filter(w=>!/photo pages|No activities found/.test(w));
   report.items.sort((a,b)=>a.no-b.no);
   if(e.rfis) report.rfis=e.rfis;
   return report;
+}
+
+// ---- SDR 1.4: reports whose page layout is not the English daily layout (report types, BM / both languages, period
+// reports, layouts SiteBoard does not know) are built from the embedded record alone. Weather is stored as a code.
+const WX={fine:'Fine',cloudy:'Cloudy',light:'Light rain',heavy:'Heavy rain'};
+const REF_RE=/^(.+?)-([A-Z]+)-([A-Z0-9]+)-(P?)(\d{8})-(\d+)/i;
+export function reportFromEmbedded(e, meta={}, pages=[], info={}){
+  const ref=String(e.ref||'')||(meta.name||'').replace(/_SDR.*$/i,'');
+  const fm=REF_RE.exec(ref)||REF_RE.exec(meta.name||'');
+  const ver=(/v([\d.]+)/.exec(String(info.Creator||''))||[])[1]||(()=>{ const f=pages.flatMap(p=>p.items).find(i=>/Generated with/i.test(i.s)); return f?(/v([\d.]+)/.exec(f.s)||[])[1]||'':''; })();
+  const date=e.date||(fm?fm[5].slice(0,4)+'-'+fm[5].slice(4,6)+'-'+fm[5].slice(6,8):'');
+  const d=date?new Date(date+'T00:00:00'):null;
+  const lab=d?d.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'}).replace(/,/g,''):'';
+  const am=WX[e.wxAM]||e.wxAM||'', pm=WX[e.wxPM]||e.wxPM||'';
+  return { ref, file:meta.name||'', path:meta.path||meta.name||'', size:meta.size||0, mtime:meta.mtime||0,
+    date, dateLabel:lab, team:e.team||(fm?fm[2].toUpperCase():''), reporter:e.name||'', role:(e.desig||'').toUpperCase(),
+    code:fm?fm[3].toUpperCase():'', seq:fm?+fm[6]:1, zoneLabel:e.zone||'', weatherAM:am, weatherPM:pm,
+    weatherRaw:[am?'AM: '+am:'',pm?'PM: '+pm:''].filter(Boolean).join(' '), version:ver, pages:pages.length, range:'', items:[], warnings:[], layout:'record' };
+}
+// Other PDFs in a reports folder: SDR RFI photo records and RFI lists, SiteBoard's own reports, anything else
+export function classifyOther(name, pages=[], info={}){
+  const t=(pages[0]?pages[0].items:[]).map(i=>i.s).join(' ');
+  if(/_Photo_Record\.pdf$/i.test(name)||/RFI PHOTO RECORD/i.test(t)) return 'SDR RFI photo record';
+  if(/RFI_Summary_List/i.test(name)||/DAILY RFI SUMMARY LIST/i.test(t)||/WP12SDR\d+:/.test(String(info.Keywords||''))) return 'SDR RFI list';
+  if(/SiteBoard/i.test(String(info.Creator||''))||/SiteBoard/i.test(t)) return 'SiteBoard output';
+  return 'Not a site daily photo report';
 }

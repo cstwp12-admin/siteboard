@@ -78,6 +78,11 @@ async function capturePage(pg){
   caps.sort((p,q)=>Math.abs(p.cy-q.cy)>25*CAP_SCALE/2?p.cy-q.cy:p.cx-q.cx);
   return caps;
 }
+// SDR 1.4.1 rule (feed pack sdr_spec.md 8): logos sit above 30 mm from the top; map backgrounds are drawn at exactly 8 or 6 px per mm.
+// Everything else is a report photo, in drawing order = photo number.
+const mmOf=(v)=>v/CAP_SCALE*25.4/72;
+function notPhoto(c){ if(mmOf(c.y0)<30) return true; const wm=mmOf(c.x1-c.x0), hm=mmOf(c.y1-c.y0);
+  for(const k of [8,6]) if(Math.abs(c.w-wm*k)<=2.5&&Math.abs(c.h-hm*k)<=2.5) return true; return false; }
 async function pull(report,items,mode,signal){
   checkJob(signal);
   const res=new Map(); const doc=await openDoc(report); const q=mode==='full'?0.92:0.85, max=mode==='full'?FULL:THUMB;
@@ -86,7 +91,7 @@ async function pull(report,items,mode,signal){
     const withPh=report.items.filter(it=>it.photo).sort((x,y)=>x.no-y.no);
     const need=new Set(items.filter(i=>i.photo).map(i=>i.photo.page));
     // pages are captured only when needed; if the image count per report does not match the items, the page rect is used instead
-    for(let pn=1;pn<=doc.numPages;pn++){await yieldJob(signal);const pg=await doc.getPage(pn); pages.set(pn,pg); let caps=[]; try{ caps=await capturePage(pg); }catch(e){ console.warn('capture failed',e); }checkJob(signal);for(const c of caps){const image=scaled(c.canvas,max,q);c.canvas.width=c.canvas.height=1;delete c.canvas;all.push({...c,image,pn});} }
+    for(let pn=1;pn<=doc.numPages;pn++){await yieldJob(signal);const pg=await doc.getPage(pn); pages.set(pn,pg); let caps=[]; try{ caps=await capturePage(pg); }catch(e){ console.warn('capture failed',e); }checkJob(signal);for(const c of caps){if(notPhoto(c)){c.canvas.width=c.canvas.height=1;continue;}const image=scaled(c.canvas,max,q);c.canvas.width=c.canvas.height=1;delete c.canvas;all.push({...c,image,pn});} }
     const byOrder=all.length===withPh.length;
     for(const it of items){ if(!it.photo) continue; let cand=null;
       if(byOrder) cand=all[withPh.indexOf(it)];

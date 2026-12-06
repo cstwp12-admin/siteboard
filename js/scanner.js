@@ -1,5 +1,5 @@
 import * as pdfjsLib from '../vendor/pdf.min.mjs';
-import { extractPages, parseReport, decodeEmbedded, applyEmbedded } from './parser.js';
+import { extractPages, parseReport, decodeEmbedded, applyEmbedded, reportFromEmbedded, classifyOther } from './parser.js';
 import { dbAll, dbPut, dbDel } from './db.js';
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
 export { pdfjsLib };
@@ -27,12 +27,12 @@ export function listFileObjects(files){
 export async function sync(entries, onProgress=()=>{}){
   const cached = new Map(await dbAll('reports'));
   const byNameSig=new Map(); for(const [k,v] of cached) if(v&&v.report) byNameSig.set(v.report.file+'|'+v.sig,v);
-  const seen = new Set(); const reports=[]; const todo=[]; const errors=[];
+  const seen = new Set(); const reports=[]; const todo=[]; const errors=[]; const others=[];
   for(const e of entries){
     seen.add(e.path); fileIndex.set(e.path, e.file);
     let c=cached.get(e.path);
-    if(!(c && c.sig===SIG(e.file) && c.v===7 && c.report)){ c=byNameSig.get(e.name+'|'+SIG(e.file)); if(c){ c={...c,report:{...c.report,path:e.path}}; dbPut('reports',e.path,c); } }   // file moved/renamed folder: reuse parse
-    if(c && c.sig===SIG(e.file) && c.v===7 && c.report) reports.push(c.report); else todo.push(e);
+    if(!(c && c.sig===SIG(e.file) && c.v===8 && (c.report||c.other))){ c=byNameSig.get(e.name+'|'+SIG(e.file)); if(c){ c={...c,report:{...c.report,path:e.path}}; dbPut('reports',e.path,c); } }   // file moved/renamed folder: reuse parse
+    if(c && c.sig===SIG(e.file) && c.v===8 && c.report) reports.push(c.report); else if(c && c.sig===SIG(e.file) && c.v===8 && c.other) others.push({...c.other,path:e.path}); else todo.push(e);
   }
   let done=0, changed=0;
   const worker=async()=>{
@@ -42,19 +42,27 @@ export async function sync(entries, onProgress=()=>{}){
         const buf=new Uint8Array(await e.file.arrayBuffer());
         const doc=await pdfjsLib.getDocument({data:buf}).promise;
         const pages=await extractPages(doc);
-        let emb=null; try{ const md=await doc.getMetadata(); emb=await decodeEmbedded(md&&md.info&&md.info.Keywords); }catch(_){}
+        let emb=null, info={}; try{ const md=await doc.getMetadata(); info=(md&&md.info)||{}; emb=await decodeEmbedded(info.Keywords); }catch(_){}
         await doc.destroy();
-        const r=parseReport(pages,{name:e.name,path:e.path,size:e.file.size,mtime:e.file.lastModified});
+        const meta={name:e.name,path:e.path,size:e.file.size,mtime:e.file.lastModified};
+        let r;
+        try{ r=parseReport(pages,meta); }
+        catch(err){
+          // SDR 1.4: report types, Bahasa Malaysia / both-language titles and period reports are read from the embedded record
+          if(!emb) throw Object.assign(err,{kind:classifyOther(e.name,pages,info)});
+          r=reportFromEmbedded(emb,meta,pages,info);
+        }
         if(emb) applyEmbedded(r,emb);
         reports.push(r); changed++;
-        await dbPut('reports',e.path,{sig:SIG(e.file),v:7,report:r});
-      }catch(err){ errors.push({path:e.path,name:e.name,error:String(err.message||err)}); }
+        await dbPut('reports',e.path,{sig:SIG(e.file),v:8,report:r});
+      }catch(err){ const o={path:e.path,name:e.name,error:String(err.message||err)};
+        if(err&&err.kind){ o.kind=err.kind; others.push(o); await dbPut('reports',e.path,{sig:SIG(e.file),v:8,other:o}); } else errors.push(o); }
       onProgress(++done, done+todo.length);
     }
   };
   await Promise.all([worker(),worker()]);
   for(const k of cached.keys()) if(!seen.has(k)){ await dbDel('reports',k); changed++; }
-  return { all: reports.slice(), reports: dedupe(reports), changed, errors, fileCount: entries.length };
+  return { all: reports.slice(), reports: dedupe(reports), changed, errors, others, fileCount: entries.length };
 }
 
 // Same report reference exported twice (e.g. "... (1).pdf"): keep the newest file.
@@ -62,7 +70,7 @@ export function dedupe(reports){
   const by=new Map();
   for(const r of reports){
     const k=r.ref; const p=by.get(k);
-    if(!p || r.mtime>p.mtime){ r.dupes=(p?p.dupes||[]:[]).concat(p?[p.file]:[]); by.set(k,r); }
+    if(!p || (r.rev||1)>(p.rev||1) || ((r.rev||1)===(p.rev||1) && r.mtime>p.mtime)){ r.dupes=(p?p.dupes||[]:[]).concat(p?[p.file]:[]); by.set(k,r); }
     else { p.dupes=(p.dupes||[]).concat([r.file]); }
   }
   return [...by.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code)||a.seq-b.seq);

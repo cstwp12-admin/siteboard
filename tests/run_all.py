@@ -11,18 +11,20 @@ What it does (all local, nothing is uploaded):
   5. with --ref: the same capture and interaction on the previous release; every result must be identical,
      except for differences listed in tests/expected-changes.json (the version's intended changes)
   6. with --ref: upgrade check - settings, registers and decisions saved by the previous release are still there
-  7. load test: about 2,000 reports (the real ones repeated over a year) - every view must render in time
+  7. with --sdr: SDR sample reports (feed pack): every report, item, record field and photo read correctly
+  8. load test: about 2,000 reports (the real ones repeated over a year) - every view must render in time
 Results are written to tests/out/. Exit code 0 = all passed.
 """
 import argparse, asyncio, json, os, shutil, subprocess, sys, tempfile, threading, time, functools, http.server, socketserver
 HERE=os.path.dirname(os.path.abspath(__file__)); APP=os.path.dirname(HERE)
-ap=argparse.ArgumentParser(); ap.add_argument('--data',required=True); ap.add_argument('--ref'); ap.add_argument('--skip-load',action='store_true'); ap.add_argument('--load-target',type=int,default=2000)
+ap=argparse.ArgumentParser(); ap.add_argument('--data',required=True); ap.add_argument('--ref'); ap.add_argument('--skip-load',action='store_true'); ap.add_argument('--sdr',help='folder of SDR sample PDFs with .json records and images.csv (the SDR feed pack 1_pdfs)'); ap.add_argument('--load-target',type=int,default=2000)
 args=ap.parse_args()
 ROOT=tempfile.mkdtemp(prefix='sbtest-'); os.environ['SB_ROOT']=ROOT
 os.symlink(APP,os.path.join(ROOT,'app')); os.symlink(os.path.abspath(args.data),os.path.join(ROOT,'data'))
 if args.ref: os.symlink(os.path.abspath(args.ref),os.path.join(ROOT,'ref'))
+if args.sdr: os.symlink(os.path.abspath(args.sdr),os.path.join(ROOT,'sdr'))
 sys.path.insert(0,HERE)
-import capture, interact
+import capture, interact, sdr_samples
 OUT=os.path.join(HERE,'out'); os.makedirs(OUT,exist_ok=True)
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -127,6 +129,9 @@ def main():
         ir=json.load(open(os.path.join(OUT,'interact-ref.json')))
         d=[p for p in diff(ir,ia) if not allowed('interact'+p)]; check('interaction identical to previous release',not d,'; '.join(d[:8]))
         asyncio.run(upgrade())
+    if args.sdr:
+        o=asyncio.run(sdr_samples.main('/app','/sdr',os.path.join(OUT,'sdr-samples.json')))
+        check(f"SDR samples: {o['read']} of {o['reports']} reports read, every item and photo right; {len(o['others'])} other files",not o['problems'] and not o['page_errors'] and o['read']>=o['reports'],'; '.join(o['problems'][:6]))
     if not args.skip_load: asyncio.run(load())
     srv.shutdown(); shutil.rmtree(ROOT,ignore_errors=True)
     bad=[r for r in results if not r[1]]
